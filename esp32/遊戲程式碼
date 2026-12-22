@@ -1,0 +1,1964 @@
+#include <WiFi.h>
+#include <WebServer.h>
+
+// =====================================================
+// PROJECT TITAN: DUAL STRIKE V1.8.1
+// =====================================================
+
+const char* AP_SSID = "PROJECT_TITAN";
+const char* AP_PASSWORD = "TITAN12345";
+
+WebServer server(80);
+
+// Joystick pins
+#define JOY_X 35
+#define JOY_Y 32
+#define JOY_SW 17
+
+const int ADC_MAX_VALUE = 4095;
+const int JOY_DEADZONE = 450;
+
+int joyCenterX = 2048;
+int joyCenterY = 2048;
+
+
+// =====================================================
+// HTML
+// =====================================================
+
+const char index_html[] PROGMEM = R"rawliteral(
+
+<!DOCTYPE html>
+<html lang="zh-Hant">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+
+<title>PROJECT TITAN: DUAL STRIKE</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #020610;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+body {
+    display: flex;
+    flex-direction: column;
+}
+
+#topbar {
+    height: 46px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #071629;
+    border-bottom: 1px solid #174b72;
+    letter-spacing: 3px;
+    font-size: 17px;
+    font-weight: bold;
+    color: #6eeaff;
+}
+
+#game {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 50%, #10243b 0%, #020610 75%);
+}
+
+#stars {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background-image:
+        radial-gradient(1px 1px at 20% 20%, white 90%, transparent),
+        radial-gradient(1px 1px at 60% 70%, white 90%, transparent),
+        radial-gradient(2px 2px at 80% 30%, #70dfff 90%, transparent),
+        radial-gradient(1px 1px at 40% 85%, white 90%, transparent);
+    background-size: 180px 160px;
+    opacity: .5;
+}
+
+#divider {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: linear-gradient(transparent, #3478a8, #3478a8, transparent);
+    z-index: 3;
+}
+
+.player {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    width: 50%;
+    overflow: hidden;
+}
+
+#p1 {
+    left: 0;
+    border-right: 1px solid #15446b;
+}
+
+#p2 {
+    right: 0;
+    border-left: 1px solid #15446b;
+}
+
+.hud {
+    position: absolute;
+    top: 12px;
+    z-index: 20;
+    font-size: 13px;
+    letter-spacing: 1px;
+}
+
+#p1 .hud {
+    left: 12px;
+}
+
+#p2 .hud {
+    right: 12px;
+    text-align: right;
+}
+
+.playerName {
+    font-weight: bold;
+    font-size: 16px;
+    margin-bottom: 5px;
+}
+
+#p1 .playerName {
+    color: #35dcff;
+}
+
+#p2 .playerName {
+    color: #ff5e9a;
+}
+
+.score {
+    margin-bottom: 5px;
+}
+
+.healthWrap {
+    width: 130px;
+    height: 10px;
+    border: 1px solid white;
+    margin-top: 5px;
+    background: #25121a;
+    display: none;
+}
+
+.healthBar {
+    width: 100%;
+    height: 100%;
+    background: #42ff82;
+    transition: width .2s;
+}
+
+.healthText {
+    display: none;
+    margin-top: 4px;
+}
+
+.ship {
+    position: absolute;
+    width: 48px;
+    height: 62px;
+    transform: translate(-50%, -50%);
+    z-index: 10;
+    pointer-events: none;
+}
+
+.ship svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    filter: drop-shadow(0 0 8px currentColor);
+}
+
+#ship1 {
+    color: #35dcff;
+}
+
+#ship2 {
+    color: #ff5e9a;
+}
+
+.laser {
+    position: absolute;
+    width: 4px;
+    height: 22px;
+    border-radius: 5px;
+    transform-origin: center;
+    pointer-events: none;
+    z-index: 8;
+    box-shadow: 0 0 10px currentColor;
+}
+
+.laser.p1 {
+    background: #42eaff;
+    color: #42eaff;
+}
+
+.laser.p2 {
+    background: #ff579b;
+    color: #ff579b;
+}
+
+.meteor {
+    position: absolute;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 30%, #b9a99b, #65534c 55%, #29201f);
+    border: 2px solid #9a8274;
+    box-shadow: 0 0 10px #aa6b49;
+    z-index: 5;
+}
+
+.meteor.medium {
+    background: radial-gradient(circle at 30% 30%, #b7a58b, #765d4a 55%, #30251f);
+}
+
+.meteor.large {
+    background: radial-gradient(circle at 30% 30%, #c0a58c, #76513c 55%, #30201b);
+}
+
+.explosion {
+    position: absolute;
+    width: 35px;
+    height: 35px;
+    border-radius: 50%;
+    background: radial-gradient(circle, white, #ffbd42, #ff401d, transparent);
+    pointer-events: none;
+    z-index: 15;
+    animation: explode .35s ease-out forwards;
+}
+
+@keyframes explode {
+    from {
+        transform: scale(.2);
+        opacity: 1;
+    }
+    to {
+        transform: scale(2.8);
+        opacity: 0;
+    }
+}
+
+.pickup {
+    position: absolute;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+    font-weight: bold;
+    z-index: 12;
+    box-shadow: 0 0 15px currentColor;
+    animation: pickupGlow 1s infinite alternate;
+}
+
+.pickup.health {
+    color: #45ff88;
+    background: #07542c;
+    border: 2px solid #45ff88;
+}
+
+.pickup.weapon {
+    color: #ffe45b;
+    background: #594600;
+    border: 2px solid #ffe45b;
+}
+
+@keyframes pickupGlow {
+    from { transform: scale(.9); }
+    to { transform: scale(1.12); }
+}
+
+#startScreen, #winScreen {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    background: rgba(0, 4, 13, .93);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+#winScreen {
+    display: none;
+}
+
+.screenTitle {
+    color: #5deaff;
+    font-size: clamp(24px, 5vw, 42px);
+    letter-spacing: 4px;
+    font-weight: bold;
+    text-shadow: 0 0 18px #16aaff;
+    margin-bottom: 20px;
+}
+
+.screenText {
+    color: #c8eaff;
+    line-height: 2;
+    font-size: 14px;
+    margin-bottom: 22px;
+}
+
+button {
+    padding: 13px 32px;
+    border: 1px solid #52dfff;
+    background: #092b46;
+    color: #72eaff;
+    font-size: 17px;
+    letter-spacing: 3px;
+    cursor: pointer;
+    border-radius: 5px;
+}
+
+#duelBanner {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 40;
+    font-size: clamp(26px, 6vw, 50px);
+    font-weight: bold;
+    letter-spacing: 5px;
+    color: #ffe45b;
+    text-shadow: 0 0 20px #ff9d00;
+    display: none;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+body.duel #divider {
+    display: none;
+}
+
+body.duel .player {
+    width: 100%;
+    left: 0;
+    right: auto;
+    border: none;
+    background: transparent;
+    overflow: visible;
+}
+
+body.duel #p1 {
+    z-index: 2;
+}
+
+body.duel #p2 {
+    z-index: 2;
+}
+
+body.duel .healthWrap,
+body.duel .healthText {
+    display: block;
+}
+
+body.duel .score {
+    display: none;
+}
+
+body.duel #p1 .hud {
+    left: 12px;
+}
+
+body.duel #p2 .hud {
+    right: 12px;
+}
+
+body.winner-p1 #ship1 svg,
+body.winner-p2 #ship2 svg {
+    animation: goldPulse .65s infinite alternate;
+}
+
+body.winner-p1 #ship1 svg path,
+body.winner-p2 #ship2 svg path {
+    fill: #ffd700 !important;
+    stroke: #fff6b0 !important;
+}
+
+@keyframes goldPulse {
+    from {
+        filter: drop-shadow(0 0 5px #ffd700);
+        transform: scale(1);
+    }
+    to {
+        filter: drop-shadow(0 0 25px #ffd700) drop-shadow(0 0 35px #fff);
+        transform: scale(1.15);
+    }
+}
+
+#connectionStatus {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    color: #6c8ca8;
+    z-index: 30;
+}
+
+</style>
+</head>
+
+<body>
+
+<div id="topbar">PROJECT TITAN : DUAL STRIKE</div>
+
+<div id="game">
+
+<div id="stars"></div>
+<div id="divider"></div>
+
+<div id="p1" class="player">
+
+    <div class="hud">
+        <div class="playerName">PLAYER 1</div>
+        <div class="score">SCORE: <span id="score1">0</span></div>
+
+        <div class="healthWrap">
+            <div id="healthBar1" class="healthBar"></div>
+        </div>
+
+        <div id="healthText1" class="healthText">100%</div>
+    </div>
+
+    <div id="ship1" class="ship">
+        <svg viewBox="0 0 48 62">
+            <path
+            d="M24 2 L32 28 L46 48 L29 43 L24 60 L19 43 L2 48 L16 28 Z"
+            fill="#35dcff"
+            stroke="#c4faff"
+            stroke-width="2"/>
+
+            <path d="M24 14 L27 35 L21 35 Z" fill="#ffffff"/>
+        </svg>
+    </div>
+
+</div>
+
+
+<div id="p2" class="player">
+
+    <div class="hud">
+        <div class="playerName">PLAYER 2</div>
+        <div class="score">SCORE: <span id="score2">0</span></div>
+
+        <div class="healthWrap">
+            <div id="healthBar2" class="healthBar"></div>
+        </div>
+
+        <div id="healthText2" class="healthText">100%</div>
+    </div>
+
+    <div id="ship2" class="ship">
+        <svg viewBox="0 0 48 62">
+            <path
+            d="M24 2 L32 28 L46 48 L29 43 L24 60 L19 43 L2 48 L16 28 Z"
+            fill="#ff5e9a"
+            stroke="#ffd0e2"
+            stroke-width="2"/>
+
+            <path d="M24 14 L27 35 L21 35 Z" fill="#ffffff"/>
+        </svg>
+    </div>
+
+</div>
+
+
+<div id="duelBanner">DUEL MODE!</div>
+
+
+<div id="startScreen">
+
+    <div class="screenTitle">PROJECT TITAN</div>
+
+    <div class="screenText">
+        PLAYER 1：實體搖桿<br>
+        PLAYER 2：W A S D 移動 / SPACE 射擊<br><br>
+        DESTROY METEORS<br>
+        SURVIVE THE BATTLE
+    </div>
+
+    <button onclick="startGame()">START SYSTEM</button>
+
+</div>
+
+
+<div id="winScreen">
+
+    <div class="screenTitle" id="winnerTitle">PLAYER 1 WINS</div>
+
+    <div class="screenText">VICTORY ACHIEVED</div>
+
+    <button onclick="resetGame()">FIGHT AGAIN</button>
+
+</div>
+
+
+<div id="connectionStatus">JOYSTICK CONNECTING...</div>
+
+</div>
+
+
+<script>
+
+// =====================================================
+// GAME VARIABLES
+// =====================================================
+
+const game = document.getElementById("game");
+
+const ship1Element = document.getElementById("ship1");
+const ship2Element = document.getElementById("ship2");
+
+const GAME_WIDTH = () => game.clientWidth;
+const GAME_HEIGHT = () => game.clientHeight;
+
+let running = false;
+let gameOver = false;
+let duelMode = false;
+
+let lastFrame = 0;
+
+let meteors = [];
+let bullets = [];
+let pickups = [];
+
+let score1 = 0;
+let score2 = 0;
+
+let nextPickupTime = 0;
+
+
+// =====================================================
+// PLAYERS
+// =====================================================
+
+const players = {
+
+    1: {
+        id: 1,
+        side: 0,
+        shipX: 0,
+        shipY: 0,
+        targetX: 0,
+        targetY: 0,
+        angle: 0,
+        health: 100,
+        weapon: false,
+        lastShot: 0,
+        nextSpawn: 0,
+        hitCooldown: 0,
+        element: ship1Element
+    },
+
+    2: {
+        id: 2,
+        side: 1,
+        shipX: 0,
+        shipY: 0,
+        targetX: 0,
+        targetY: 0,
+        angle: 0,
+        health: 100,
+        weapon: false,
+        lastShot: 0,
+        nextSpawn: 0,
+        hitCooldown: 0,
+        element: ship2Element
+    }
+
+};
+
+
+// =====================================================
+// AUDIO
+// =====================================================
+
+let audioContext = null;
+
+function initAudio() {
+
+    if (!audioContext) {
+
+        const AC = window.AudioContext || window.webkitAudioContext;
+
+        if (AC) audioContext = new AC();
+
+    }
+
+    if (audioContext && audioContext.state === "suspended") {
+        audioContext.resume();
+    }
+
+}
+
+function playTone(freq, duration, type = "sine", volume = 0.04) {
+
+    if (!audioContext) return;
+
+    try {
+
+        const osc = audioContext.createOscillator();
+        const gain = audioContext.createGain();
+
+        osc.type = type;
+        osc.frequency.value = freq;
+
+        gain.gain.setValueAtTime(volume, audioContext.currentTime);
+
+        gain.gain.exponentialRampToValueAtTime(
+            0.001,
+            audioContext.currentTime + duration
+        );
+
+        osc.connect(gain);
+        gain.connect(audioContext.destination);
+
+        osc.start();
+        osc.stop(audioContext.currentTime + duration);
+
+    } catch (e) {}
+
+}
+
+function soundShoot() {
+    playTone(700, 0.08, "square", 0.025);
+}
+
+function soundExplosion() {
+    playTone(110, 0.18, "sawtooth", 0.05);
+}
+
+function soundPickup() {
+
+    playTone(900, 0.12, "sine", 0.06);
+
+    setTimeout(() => {
+        playTone(1200, 0.15);
+    }, 100);
+
+}
+
+function victoryMusic() {
+
+    const notes = [
+        [523, 0],
+        [659, 180],
+        [784, 360],
+        [1046, 600],
+        [784, 850],
+        [1046, 1050],
+        [1318, 1300]
+    ];
+
+    notes.forEach(note => {
+
+        setTimeout(() => {
+            playTone(note[0], 0.35, "triangle", 0.07);
+        }, note[1]);
+
+    });
+
+}
+
+
+// =====================================================
+// POSITION
+// =====================================================
+
+function getGlobalX(p) {
+
+    if (duelMode) {
+        return p.shipX;
+    }
+
+    return p.side * (GAME_WIDTH() / 2) + p.shipX;
+
+}
+
+
+// 重要修正：
+// 一般模式的 shipX 是玩家自己半邊畫面的局部座標。
+// P2 容器本身已經位於右半邊，因此不能再加上半個螢幕。
+// DUEL 模式容器擴展成全螢幕，shipX 就是全域座標。
+
+function setShipPosition(p) {
+
+    p.element.style.left = p.shipX + "px";
+
+    p.element.style.top = p.shipY + "px";
+
+    p.element.style.transform =
+        "translate(-50%,-50%) rotate(" +
+        p.angle + "rad)";
+
+}
+
+
+function resetPositions() {
+
+    const w = GAME_WIDTH();
+    const h = GAME_HEIGHT();
+
+    players[1].shipX = w / 4;
+    players[1].shipY = h * 0.72;
+
+    players[2].shipX = w / 4;
+    players[2].shipY = h * 0.72;
+
+    players[1].targetX = w / 4;
+    players[1].targetY = h * 0.72;
+
+    players[2].targetX = w / 4;
+    players[2].targetY = h * 0.72;
+
+    if (duelMode) {
+
+        players[1].shipX = w * 0.25;
+        players[2].shipX = w * 0.75;
+
+        players[1].targetX = w * 0.25;
+        players[2].targetX = w * 0.75;
+
+    }
+
+    for (const p of Object.values(players)) {
+
+        p.angle = 0;
+
+        setShipPosition(p);
+
+    }
+
+}
+
+
+// =====================================================
+// JOYSTICK
+// =====================================================
+
+let joystickRequesting = false;
+
+let joystickLastUpdate = 0;
+
+let joystickData = {
+    x: 0,
+    y: 0,
+    button: 0
+};
+
+async function updateJoystick() {
+
+    if (joystickRequesting) return;
+
+    joystickRequesting = true;
+
+    const controller = new AbortController();
+
+    const timeout = setTimeout(() => {
+        controller.abort();
+    }, 700);
+
+    try {
+
+        const response = await fetch(
+            "/data?t=" + Date.now(),
+            {
+                cache: "no-store",
+                signal: controller.signal
+            }
+        );
+
+        if (!response.ok) {
+            throw new Error("HTTP error");
+        }
+
+        const data = await response.json();
+
+        if (
+            typeof data.x === "number" &&
+            typeof data.y === "number"
+        ) {
+
+            joystickData.x = data.x;
+            joystickData.y = data.y;
+            joystickData.button = data.button ? 1 : 0;
+
+            joystickLastUpdate = performance.now();
+
+            document.getElementById(
+                "connectionStatus"
+            ).textContent = "JOYSTICK CONNECTED";
+
+        }
+
+    } catch (e) {
+
+        document.getElementById(
+            "connectionStatus"
+        ).textContent = "JOYSTICK SIGNAL LOST";
+
+    } finally {
+
+        clearTimeout(timeout);
+
+        joystickRequesting = false;
+
+    }
+
+}
+
+setInterval(updateJoystick, 50);
+
+
+// =====================================================
+// KEYBOARD
+// =====================================================
+
+const keys = {};
+
+window.addEventListener("keydown", e => {
+
+    keys[e.key.toLowerCase()] = true;
+
+    if (e.code === "Space") {
+        e.preventDefault();
+        keys.space = true;
+    }
+
+});
+
+window.addEventListener("keyup", e => {
+
+    keys[e.key.toLowerCase()] = false;
+
+    if (e.code === "Space") {
+        keys.space = false;
+    }
+
+});
+
+
+// =====================================================
+// CONTROLS
+// =====================================================
+
+function clamp(value, min, max) {
+    return Math.max(min, Math.min(max, value));
+}
+
+
+function updateControls() {
+
+    const p1 = players[1];
+    const p2 = players[2];
+
+    const now = performance.now();
+
+    const joystickAlive =
+        now - joystickLastUpdate < 500;
+
+    const jx = joystickAlive ? joystickData.x : 0;
+    const jy = joystickAlive ? joystickData.y : 0;
+
+    // P1 左右反轉
+    p1.targetX += -jx * 8;
+    p1.targetY += jy * 8;
+
+    // P2 鍵盤
+    const speed = 7;
+
+    if (keys.w) p2.targetY -= speed;
+    if (keys.s) p2.targetY += speed;
+    if (keys.a) p2.targetX -= speed;
+    if (keys.d) p2.targetX += speed;
+
+    const w = GAME_WIDTH();
+    const h = GAME_HEIGHT();
+
+    if (duelMode) {
+
+        p1.targetX = clamp(p1.targetX, 25, w - 25);
+        p2.targetX = clamp(p2.targetX, 25, w - 25);
+
+    } else {
+
+        p1.targetX = clamp(p1.targetX, 25, w / 2 - 25);
+        p2.targetX = clamp(p2.targetX, 25, w / 2 - 25);
+
+    }
+
+    p1.targetY = clamp(p1.targetY, 35, h - 35);
+    p2.targetY = clamp(p2.targetY, 35, h - 35);
+
+    if (joystickAlive && joystickData.button === 1) {
+        shoot(p1);
+    }
+
+    if (keys.space) {
+        shoot(p2);
+    }
+
+}
+
+
+function updatePlayerMovement(dt) {
+
+    for (const p of Object.values(players)) {
+
+        const oldX = p.shipX;
+        const oldY = p.shipY;
+
+        const smoothing = Math.min(1, dt * 7);
+
+        p.shipX += (p.targetX - p.shipX) * smoothing;
+        p.shipY += (p.targetY - p.shipY) * smoothing;
+
+        const dx = p.shipX - oldX;
+        const dy = p.shipY - oldY;
+
+        if (Math.abs(dx) + Math.abs(dy) > 0.2) {
+            p.angle = Math.atan2(dx, -dy);
+        }
+
+        setShipPosition(p);
+
+    }
+
+}
+
+
+// =====================================================
+// METEORS
+// =====================================================
+
+function createMeteor(side, size, x, y) {
+
+    const radius =
+        size === "small" ? 13 :
+        size === "medium" ? 22 : 32;
+
+    const meteor = {
+
+        side: side,
+        size: size,
+        radius: radius,
+
+        x: x !== undefined ?
+            x :
+            Math.random() * (GAME_WIDTH() / 2 - radius * 2) + radius,
+
+        y: y !== undefined ? y : -radius * 2,
+
+        vx: (Math.random() - 0.5) * 35,
+        vy: 18 + Math.random() * 22,
+
+        element: document.createElement("div")
+
+    };
+
+    meteor.element.className = "meteor " + size;
+
+    meteor.element.style.width = radius * 2 + "px";
+    meteor.element.style.height = radius * 2 + "px";
+
+    game.appendChild(meteor.element);
+
+    meteors.push(meteor);
+
+}
+
+
+function updateSpawning(now) {
+
+    if (duelMode) return;
+
+    for (const p of Object.values(players)) {
+
+        if (now >= p.nextSpawn) {
+
+            const roll = Math.random();
+
+            let size = "small";
+
+            if (roll > 0.87) {
+                size = "large";
+            } else if (roll > 0.60) {
+                size = "medium";
+            }
+
+            createMeteor(p.side, size);
+
+            p.nextSpawn =
+                now + 1000 + Math.random() * 1600;
+
+        }
+
+    }
+
+}
+
+
+function removeMeteor(index) {
+
+    if (!meteors[index]) return;
+
+    meteors[index].element.remove();
+
+    meteors.splice(index, 1);
+
+}
+
+
+function updateMeteors(dt) {
+
+    if (duelMode) return;
+
+    const half = GAME_WIDTH() / 2;
+    const height = GAME_HEIGHT();
+
+    for (let i = meteors.length - 1; i >= 0; i--) {
+
+        const m = meteors[i];
+
+        m.x += m.vx * dt;
+        m.y += m.vy * dt;
+
+        if (m.x < m.radius) {
+            m.x = m.radius;
+            m.vx = Math.abs(m.vx);
+        }
+
+        if (m.x > half - m.radius) {
+            m.x = half - m.radius;
+            m.vx = -Math.abs(m.vx);
+        }
+
+        if (m.y > height - m.radius) {
+            m.y = height - m.radius;
+            m.vy = -Math.abs(m.vy);
+        }
+
+        if (m.y < m.radius) {
+            m.y = m.radius;
+            m.vy = Math.abs(m.vy);
+        }
+
+        const globalX = m.side * half + m.x;
+
+        m.element.style.left = globalX - m.radius + "px";
+        m.element.style.top = m.y - m.radius + "px";
+
+        for (const p of Object.values(players)) {
+
+            if (p.side !== m.side) continue;
+
+            const distance = Math.hypot(
+                getGlobalX(p) - globalX,
+                p.shipY - m.y
+            );
+
+            if (distance < m.radius + 20) {
+
+                if (p.id === 1) {
+                    score1--;
+                } else {
+                    score2--;
+                }
+
+                updateScores();
+
+                createExplosion(globalX, m.y);
+
+                soundExplosion();
+
+                removeMeteor(i);
+
+                break;
+
+            }
+
+        }
+
+    }
+
+}
+
+
+function splitMeteor(m) {
+
+    const globalX =
+        m.side * (GAME_WIDTH() / 2) + m.x;
+
+    createExplosion(globalX, m.y);
+
+    if (m.size === "small") {
+
+        if (m.side === 0) {
+            score1++;
+        } else {
+            score2++;
+        }
+
+    }
+
+    if (m.size === "medium") {
+
+        for (let i = 0; i < 2; i++) {
+
+            createMeteor(
+                m.side,
+                "small",
+                m.x + (Math.random() - 0.5) * 30,
+                m.y
+            );
+
+        }
+
+    }
+
+    if (m.size === "large") {
+
+        for (let i = 0; i < 3; i++) {
+
+            createMeteor(
+                m.side,
+                "small",
+                m.x + (Math.random() - 0.5) * 45,
+                m.y
+            );
+
+        }
+
+    }
+
+    updateScores();
+
+    soundExplosion();
+
+}
+
+
+function updateScores() {
+
+    document.getElementById("score1").textContent = score1;
+    document.getElementById("score2").textContent = score2;
+
+}
+
+
+// =====================================================
+// EXPLOSIONS
+// =====================================================
+
+function createExplosion(x, y) {
+
+    const e = document.createElement("div");
+
+    e.className = "explosion";
+
+    e.style.left = x - 17 + "px";
+    e.style.top = y - 17 + "px";
+
+    game.appendChild(e);
+
+    setTimeout(() => e.remove(), 400);
+
+}
+
+
+// =====================================================
+// SHOOTING
+// =====================================================
+
+function shoot(p) {
+
+    const now = performance.now();
+
+    if (now - p.lastShot < 260) return;
+
+    p.lastShot = now;
+
+    const x = getGlobalX(p);
+    const y = p.shipY;
+
+    const angle = p.angle;
+
+    const startX = x + Math.sin(angle) * 30;
+    const startY = y - Math.cos(angle) * 30;
+
+    const speed = 520;
+
+    const bullet = {
+
+        owner: p.id,
+
+        x: startX,
+        y: startY,
+
+        vx: Math.sin(angle) * speed,
+        vy: -Math.cos(angle) * speed,
+
+        element: document.createElement("div")
+
+    };
+
+    bullet.element.className = "laser p" + p.id;
+
+    game.appendChild(bullet.element);
+
+    bullets.push(bullet);
+
+    soundShoot();
+
+}
+
+
+// =====================================================
+// BULLETS
+// =====================================================
+
+function removeBullet(index) {
+
+    if (!bullets[index]) return;
+
+    bullets[index].element.remove();
+
+    bullets.splice(index, 1);
+
+}
+
+
+function updateBullets(dt) {
+
+    for (let i = bullets.length - 1; i >= 0; i--) {
+
+        const b = bullets[i];
+
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+
+        b.element.style.left = b.x - 2 + "px";
+        b.element.style.top = b.y - 11 + "px";
+
+        b.element.style.transform =
+            "rotate(" + Math.atan2(b.vx, -b.vy) + "rad)";
+
+        if (
+            b.x < -30 ||
+            b.x > GAME_WIDTH() + 30 ||
+            b.y < -40 ||
+            b.y > GAME_HEIGHT() + 40
+        ) {
+
+            removeBullet(i);
+            continue;
+
+        }
+
+        let hit = false;
+
+        if (!duelMode) {
+
+            for (let j = meteors.length - 1; j >= 0; j--) {
+
+                const m = meteors[j];
+
+                const globalX =
+                    m.side * (GAME_WIDTH() / 2) + m.x;
+
+                const distance = Math.hypot(
+                    b.x - globalX,
+                    b.y - m.y
+                );
+
+                if (distance < m.radius + 7) {
+
+                    splitMeteor(m);
+
+                    removeMeteor(j);
+
+                    hit = true;
+
+                    break;
+
+                }
+
+            }
+
+        }
+
+        if (hit) {
+
+            removeBullet(i);
+            continue;
+
+        }
+
+        const target =
+            b.owner === 1 ? players[2] : players[1];
+
+        const distance = Math.hypot(
+            b.x - getGlobalX(target),
+            b.y - target.shipY
+        );
+
+        if (distance < 27) {
+
+            if (duelMode) {
+
+                hitPlayer(b.owner, target);
+
+            } else {
+
+                activateDuel();
+
+            }
+
+            removeBullet(i);
+
+            continue;
+
+        }
+
+    }
+
+}
+
+
+// =====================================================
+// DUEL MODE
+// =====================================================
+
+function activateDuel() {
+
+    if (duelMode) return;
+
+    duelMode = true;
+
+    document.body.classList.add("duel");
+
+    meteors.forEach(m => m.element.remove());
+    meteors = [];
+
+    bullets.forEach(b => b.element.remove());
+    bullets = [];
+
+    const w = GAME_WIDTH();
+    const h = GAME_HEIGHT();
+
+    players[1].shipX = w * 0.25;
+    players[1].shipY = h * 0.72;
+
+    players[2].shipX = w * 0.75;
+    players[2].shipY = h * 0.72;
+
+    players[1].targetX = w * 0.25;
+    players[1].targetY = h * 0.72;
+
+    players[2].targetX = w * 0.75;
+    players[2].targetY = h * 0.72;
+
+    for (const p of Object.values(players)) {
+
+        p.angle = 0;
+        p.health = 100;
+        p.weapon = false;
+        p.hitCooldown = 0;
+
+        setShipPosition(p);
+
+    }
+
+    updateHealth();
+
+    const banner = document.getElementById("duelBanner");
+
+    banner.style.display = "block";
+
+    setTimeout(() => {
+        banner.style.display = "none";
+    }, 2200);
+
+    nextPickupTime = performance.now() + 5000;
+
+    playTone(300, 0.4, "sawtooth", 0.08);
+
+}
+
+
+// =====================================================
+// HEALTH
+// =====================================================
+
+function updateHealth() {
+
+    for (const p of Object.values(players)) {
+
+        const bar = document.getElementById("healthBar" + p.id);
+
+        const text = document.getElementById("healthText" + p.id);
+
+        bar.style.width = p.health + "%";
+
+        text.textContent = p.health + "%";
+
+        if (p.health <= 30) {
+            bar.style.background = "#ff3535";
+        } else if (p.health <= 60) {
+            bar.style.background = "#ffe45b";
+        } else {
+            bar.style.background = "#42ff82";
+        }
+
+    }
+
+}
+
+
+function hitPlayer(attackerId, target) {
+
+    const now = performance.now();
+
+    if (now < target.hitCooldown) return;
+
+    target.hitCooldown = now + 350;
+
+    const attacker = players[attackerId];
+
+    const damage = attacker.weapon ? 10 : 5;
+
+    target.health = Math.max(0, target.health - damage);
+
+    updateHealth();
+
+    createExplosion(
+        getGlobalX(target),
+        target.shipY
+    );
+
+    soundExplosion();
+
+    if (target.health <= 0) {
+        endGame(attackerId);
+    }
+
+}
+
+
+// =====================================================
+// PICKUPS
+// =====================================================
+
+function createPickup() {
+
+    if (!duelMode) return;
+
+    if (pickups.length >= 3) return;
+
+    const isHealth = Math.random() < 0.55;
+
+    const pickup = {
+
+        type: isHealth ? "health" : "weapon",
+
+        x: 50 + Math.random() * (GAME_WIDTH() - 100),
+
+        y: 60 + Math.random() * (GAME_HEIGHT() - 120),
+
+        vx: (Math.random() - 0.5) * 25,
+        vy: (Math.random() - 0.5) * 25,
+
+        element: document.createElement("div")
+
+    };
+
+    pickup.element.className = "pickup " + pickup.type;
+
+    pickup.element.textContent = isHealth ? "+" : "⚡";
+
+    game.appendChild(pickup.element);
+
+    pickups.push(pickup);
+
+}
+
+
+function updatePickups(dt, now) {
+
+    if (!duelMode) return;
+
+    if (now >= nextPickupTime) {
+
+        createPickup();
+
+        nextPickupTime = now + 7000 + Math.random() * 5000;
+
+    }
+
+    for (let i = pickups.length - 1; i >= 0; i--) {
+
+        const item = pickups[i];
+
+        item.x += item.vx * dt;
+        item.y += item.vy * dt;
+
+        if (item.x < 20 || item.x > GAME_WIDTH() - 20) {
+            item.vx *= -1;
+        }
+
+        if (item.y < 30 || item.y > GAME_HEIGHT() - 30) {
+            item.vy *= -1;
+        }
+
+        item.x = clamp(item.x, 20, GAME_WIDTH() - 20);
+        item.y = clamp(item.y, 30, GAME_HEIGHT() - 30);
+
+        item.element.style.left = item.x - 16 + "px";
+        item.element.style.top = item.y - 16 + "px";
+
+        for (const p of Object.values(players)) {
+
+            const distance = Math.hypot(
+                getGlobalX(p) - item.x,
+                p.shipY - item.y
+            );
+
+            if (distance < 35) {
+
+                if (item.type === "health") {
+
+                    p.health = Math.min(100, p.health + 5);
+
+                    updateHealth();
+
+                } else {
+
+                    p.weapon = true;
+
+                }
+
+                soundPickup();
+
+                item.element.remove();
+
+                pickups.splice(i, 1);
+
+                break;
+
+            }
+
+        }
+
+    }
+
+}
+
+
+// =====================================================
+// END GAME
+// =====================================================
+
+function endGame(winnerId) {
+
+    if (gameOver) return;
+
+    gameOver = true;
+    running = false;
+
+    document.body.classList.add(
+        winnerId === 1 ? "winner-p1" : "winner-p2"
+    );
+
+    document.getElementById("winnerTitle").textContent =
+        "PLAYER " + winnerId + " WINS!";
+
+    document.getElementById("winScreen").style.display = "flex";
+
+    victoryMusic();
+
+}
+
+
+// =====================================================
+// RESET
+// =====================================================
+
+function clearObjects() {
+
+    meteors.forEach(m => m.element.remove());
+
+    bullets.forEach(b => b.element.remove());
+
+    pickups.forEach(p => p.element.remove());
+
+    document.querySelectorAll(".explosion").forEach(e => e.remove());
+
+    meteors = [];
+    bullets = [];
+    pickups = [];
+
+}
+
+
+function resetGame() {
+
+    clearObjects();
+
+    gameOver = false;
+    running = false;
+    duelMode = false;
+
+    document.body.classList.remove(
+        "duel",
+        "winner-p1",
+        "winner-p2"
+    );
+
+    document.getElementById("winScreen").style.display = "none";
+    document.getElementById("startScreen").style.display = "none";
+    document.getElementById("duelBanner").style.display = "none";
+
+    score1 = 0;
+    score2 = 0;
+
+    updateScores();
+
+    for (const p of Object.values(players)) {
+
+        p.health = 100;
+        p.weapon = false;
+        p.lastShot = 0;
+        p.hitCooldown = 0;
+
+        // 使用同一個時間基準
+        p.nextSpawn = performance.now() + 1200;
+
+    }
+
+    updateHealth();
+
+    resetPositions();
+
+    nextPickupTime = performance.now() + 5000;
+
+    lastFrame = 0;
+
+    running = true;
+
+    requestAnimationFrame(animate);
+
+}
+
+
+// =====================================================
+// START
+// =====================================================
+
+function startGame() {
+
+    initAudio();
+
+    document.getElementById("startScreen").style.display = "none";
+
+    resetGame();
+
+}
+
+
+// =====================================================
+// GAME LOOP
+// =====================================================
+
+function animate(timestamp) {
+
+    if (!running || gameOver) return;
+
+    try {
+
+        const dt = lastFrame === 0 ?
+            0.016 :
+            Math.min((timestamp - lastFrame) / 1000, 0.05);
+
+        lastFrame = timestamp;
+
+        updateControls();
+
+        updatePlayerMovement(dt);
+
+        updateSpawning(timestamp);
+
+        updateMeteors(dt);
+
+        updateBullets(dt);
+
+        updatePickups(dt, timestamp);
+
+    } catch (error) {
+
+        console.error("GAME LOOP ERROR:", error);
+
+    }
+
+    if (running && !gameOver) {
+        requestAnimationFrame(animate);
+    }
+
+}
+
+
+// =====================================================
+// RESIZE
+// =====================================================
+
+window.addEventListener("resize", () => {
+
+    if (!running) return;
+
+    for (const p of Object.values(players)) {
+
+        if (duelMode) {
+
+            p.targetX = clamp(p.targetX, 25, GAME_WIDTH() - 25);
+
+        } else {
+
+            p.targetX = clamp(
+                p.targetX,
+                25,
+                GAME_WIDTH() / 2 - 25
+            );
+
+        }
+
+        p.targetY = clamp(
+            p.targetY,
+            35,
+            GAME_HEIGHT() - 35
+        );
+
+        setShipPosition(p);
+
+    }
+
+});
+
+</script>
+
+</body>
+</html>
+
+)rawliteral";
+
+
+// =====================================================
+// JOYSTICK
+// =====================================================
+
+void calibrateJoystick() {
+
+    long totalX = 0;
+    long totalY = 0;
+
+    const int samples = 40;
+
+    for (int i = 0; i < samples; i++) {
+
+        totalX += analogRead(JOY_X);
+        totalY += analogRead(JOY_Y);
+
+        delay(5);
+
+    }
+
+    joyCenterX = totalX / samples;
+    joyCenterY = totalY / samples;
+
+}
+
+
+float readAxis(int pin, int center) {
+
+    int raw = analogRead(pin);
+
+    int difference = raw - center;
+
+    if (abs(difference) < JOY_DEADZONE) {
+        return 0.0;
+    }
+
+    float value;
+
+    if (difference > 0) {
+
+        value = (float)difference /
+                (float)(ADC_MAX_VALUE - center);
+
+    } else {
+
+        value = (float)difference /
+                (float)center;
+
+    }
+
+    return constrain(value, -1.0, 1.0);
+
+}
+
+
+// =====================================================
+// HTTP
+// =====================================================
+
+void handleData() {
+
+    float x = readAxis(JOY_X, joyCenterX);
+    float y = readAxis(JOY_Y, joyCenterY);
+
+    int button = digitalRead(JOY_SW) == LOW ? 1 : 0;
+
+    String json = "{";
+
+    json += "\"x\":";
+    json += String(x, 3);
+
+    json += ",\"y\":";
+    json += String(y, 3);
+
+    json += ",\"button\":";
+    json += String(button);
+
+    json += "}";
+
+    server.sendHeader(
+        "Cache-Control",
+        "no-store, no-cache, must-revalidate"
+    );
+
+    server.send(
+        200,
+        "application/json",
+        json
+    );
+
+}
+
+
+void handleRoot() {
+
+    server.send_P(
+        200,
+        "text/html",
+        index_html
+    );
+
+}
+
+
+// =====================================================
+// SETUP
+// =====================================================
+
+void setup() {
+
+    Serial.begin(115200);
+
+    delay(300);
+
+    Serial.println();
+    Serial.println("==============================");
+    Serial.println(" PROJECT TITAN V1.8.1");
+    Serial.println("==============================");
+
+    analogReadResolution(12);
+
+    analogSetPinAttenuation(JOY_X, ADC_11db);
+    analogSetPinAttenuation(JOY_Y, ADC_11db);
+
+    pinMode(JOY_SW, INPUT_PULLUP);
+
+    Serial.println("Calibrating joystick...");
+
+    calibrateJoystick();
+
+    Serial.print("Joystick center X: ");
+    Serial.println(joyCenterX);
+
+    Serial.print("Joystick center Y: ");
+    Serial.println(joyCenterY);
+
+    WiFi.mode(WIFI_AP);
+
+    WiFi.setSleep(false);
+
+    bool apStarted = WiFi.softAP(
+        AP_SSID,
+        AP_PASSWORD
+    );
+
+    if (apStarted) {
+
+        Serial.println("WiFi AP started");
+
+        Serial.print("SSID: ");
+        Serial.println(AP_SSID);
+
+        Serial.print("IP: ");
+        Serial.println(WiFi.softAPIP());
+
+    } else {
+
+        Serial.println("WiFi AP failed!");
+
+    }
+
+    server.on("/", HTTP_GET, handleRoot);
+
+    server.on("/data", HTTP_GET, handleData);
+
+    server.begin();
+
+    Serial.println("Web server started");
+
+}
+
+
+// =====================================================
+// LOOP
+// =====================================================
+
+void loop() {
+
+    server.handleClient();
+
+    delay(1);
+
+}
